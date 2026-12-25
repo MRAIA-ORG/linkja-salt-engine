@@ -8,6 +8,7 @@ import org.linkja.crypto.Library;
 
 import java.io.*;
 import java.net.URI;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
@@ -23,6 +24,14 @@ public class SaltEngine {
   // Location of fields in the sites CSV file
   public static final int SITE_ID_INDEX = 0;
   public static final int SITE_NAME_INDEX = 1;
+
+  // The salt file puts its values on one line with the delimiter between them, so a value must not hold any of these.
+  // Each entry is the character and its name for the error message.
+  private static final String[][] REFUSED_IN_SALT_FILE_VALUES = {
+    {SaltFile.SALT_FILE_DELIMITER, "comma"},
+    {"\r", "carriage return"},
+    {"\n", "line feed"}
+  };
 
   // Used across all modes
   private File sitesFile;
@@ -56,7 +65,24 @@ public class SaltEngine {
       throw new LinkjaException("You must set a project name that is at least 1 non-whitespace character long");
     }
 
-    this.projectName = projectName.trim();
+    String trimmedName = projectName.trim();
+    refuseSaltFileSeparators("project name", trimmedName);
+    this.projectName = trimmedName;
+  }
+
+  /**
+   * Refuse a value that the salt file cannot hold, because the value has the salt file delimiter or a line break.
+   * @param label What the value is, for the error message (e.g. "site name")
+   * @param value The value to check
+   * @throws LinkjaException
+   */
+  private static void refuseSaltFileSeparators(String label, String value) throws LinkjaException {
+    for (String[] refused : REFUSED_IN_SALT_FILE_VALUES) {
+      if (value.contains(refused[0])) {
+        throw new LinkjaException(String.format("The %s '%s' has a %s. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.",
+                label, value, refused[1]));
+      }
+    }
   }
 
   public File getSitesFile() {
@@ -108,6 +134,7 @@ public class SaltEngine {
     Path parentPath = getSiteFileParentPath();
     List<Site> sites = loadSites(this.sitesFile);
     validateSites(sites);
+    validateExistingSaltFile(this.saltFile);
 
     SaltFile existingFile = new SaltFile();
     existingFile.load(this.saltFile);
@@ -116,6 +143,22 @@ public class SaltEngine {
 
     for (Site site : sites) {
       generateSaltFile(site, generateToken(), projectToken, projectName, parentPath);
+    }
+  }
+
+  /**
+   * Refuse an existing salt file that does not have exactly one line with the expected number of values.
+   * The error message never shows a value of the file.
+   * @param existingSaltFile
+   * @throws LinkjaException
+   * @throws IOException
+   */
+  private void validateExistingSaltFile(File existingSaltFile) throws LinkjaException, IOException {
+    List<String> lines = Files.readAllLines(existingSaltFile.toPath());
+    // A limit of -1 keeps empty values at the end of the line in the count
+    if (lines.size() != 1 || lines.get(0).split(SaltFile.SALT_FILE_DELIMITER, -1).length != SaltFile.NUM_SALT_PARTS) {
+      throw new LinkjaException(String.format("The salt file %s must have exactly one line with %d values. Make this salt file again.",
+              existingSaltFile, SaltFile.NUM_SALT_PARTS));
     }
   }
 
@@ -226,6 +269,9 @@ public class SaltEngine {
     HashSet<String> names = new HashSet<String>();
     HashSet<URI> keyFiles = new HashSet<URI>();
     for(Site site : sites) {
+      refuseSaltFileSeparators("site ID", site.getSiteID());
+      refuseSaltFileSeparators("site name", site.getSiteName());
+
       if (ids.contains(site.getSiteID())) {
         throw new LinkjaException(String.format("Site IDs must be unique, but '%s' was found more than once.", site.getSiteID()));
       }
