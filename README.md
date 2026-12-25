@@ -74,7 +74,9 @@ The message gives the value and the character. Change the value and run the prog
 
 `--addSites` also stops when the existing salt file does not have exactly one line with five values. Make that salt file again, from a site list without the characters above.
 
-Both modes also stop before writing any file when a target salt file already exists in the folder (such as a second run on the same day) or when two sites produce the same salt file name.
+Both modes also stop before they write a file when a target salt file is already in the folder (e.g. a second run on the same day). They also stop when two sites give the same salt file name. Names are compared without case.
+
+To run again, use a new folder, or move the named files out of the folder. Each `--generateProject` run makes a new project salt, so send the new files to all sites. Do not mix them with files of an earlier run.
 
 ### Find a Salt File With More Than Five Values
 A good salt file has one line with exactly four commas. To check all salt files in a folder (macOS or Linux), run this in that folder:

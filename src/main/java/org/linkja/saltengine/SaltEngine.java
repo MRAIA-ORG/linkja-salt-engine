@@ -208,20 +208,37 @@ public class SaltEngine {
     for (PlannedSaltFile planned : plannedFiles) {
       File target = planned.targetFile();
       try {
-        saveSaltFile(planned.saltFile(), target);
+        createTargetFile(target);
         createdFiles.add(target);
+        saveSaltFile(planned.saltFile(), target);
         verifySavedSaltFile(planned.saltFile(), target);
       } catch (Exception e) {
-        if (!createdFiles.contains(target) && Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-          createdFiles.add(target);
-        }
         List<String> remaining = deleteCreatedFiles(createdFiles);
         if (!remaining.isEmpty()) {
-          throw new LinkjaException("Failed to write salt files. Could not delete created files: " + String.join(", ", remaining));
+          throw withCause(String.format("Failed to write salt files: %s. Could not delete created files: %s",
+                  e.getMessage(), String.join(", ", remaining)), e);
         }
         throw e;
       }
     }
+  }
+
+  /**
+   * Make an empty target file. This fails when something already has the name, so a run only writes and deletes
+   * files that it made.
+   */
+  private static void createTargetFile(File target) throws LinkjaException {
+    try {
+      Files.createFile(target.toPath());
+    } catch (IOException e) {
+      throw withCause(String.format("Could not create salt file %s: %s", target.getName(), e), e);
+    }
+  }
+
+  private static LinkjaException withCause(String message, Exception cause) {
+    LinkjaException exception = new LinkjaException(message);
+    exception.initCause(cause);
+    return exception;
   }
 
   /**
@@ -236,7 +253,8 @@ public class SaltEngine {
     try {
       loaded.load(target);
     } catch (Exception e) {
-      throw new LinkjaException("Failed to verify saved salt file " + target.getName());
+      // The messages of SaltFile.load give fixed text, lengths and paths, so they hold no salt value
+      throw withCause(String.format("Failed to verify saved salt file %s: %s", target.getName(), e.getMessage()), e);
     }
     if (!Objects.equals(expected.getSiteID(), loaded.getSiteID())
         || !Objects.equals(expected.getSiteName(), loaded.getSiteName())
