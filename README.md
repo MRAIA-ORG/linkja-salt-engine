@@ -61,6 +61,28 @@ The program is expecting a minimum of three parameters:
  -salt,--saltFile <arg>            The path to your encrypted salt file for the existing project
 ```
 
+### Characters That Are Refused
+A salt file puts its five values on one line with commas between them: site ID, site name, private salt, project salt, project name. A comma in a name moves the values after it one place, and that site then makes hashes that match nobody.
+
+Both modes stop before they write a salt file when a site ID, a site name or the project name has one of these characters:
+
+* a comma (`,`)
+* a carriage return
+* a line feed
+
+The message gives the value and the character. Change the value and run the program again.
+
+`--addSites` also stops when the existing salt file does not have exactly one line with five values. Make that salt file again, from a site list without the characters above.
+
+### Find a Salt File With More Than Five Values
+A good salt file has one line with exactly four commas. To check all salt files in a folder (macOS or Linux), run this in that folder:
+
+```
+awk -F',' 'NF != 5 { print FILENAME ": " NF " values" }' *.txt
+```
+
+The command prints nothing when each line has five values. It prints the file name and the number of values for each line that does not, e.g. `Project_002_20261225.txt: 6 values`. It does not print the values.
+
 
 **Examples:**
 

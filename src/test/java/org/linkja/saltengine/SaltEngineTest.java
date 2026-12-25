@@ -1,6 +1,7 @@
 package org.linkja.saltengine;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.linkja.core.FileHelper;
 import org.linkja.core.LinkjaException;
 import org.linkja.core.Site;
@@ -10,6 +11,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -130,6 +132,173 @@ class SaltEngineTest {
     assertEquals("a", engine.getProjectName());
     engine.setProjectName("abcdefghijklmnopqrstuvwxyz 0123456789");
     assertEquals("abcdefghijklmnopqrstuvwxyz 0123456789", engine.getProjectName());
+  }
+
+  // Invented values for the salt file tests
+  private static final String PROJECT_NAME = "Test Project";
+  private static final String NAME_WITH_COMMA = "North Clinic, Medical Center East";
+  private static final String NAME_WITH_LINE_FEED = "North Clinic\nMedical Center East";
+  private static final String NAME_WITH_CARRIAGE_RETURN = "North Clinic\rMedical Center East";
+  private static final String SITES_FILE_NAME = "sites.csv";
+  private static final String EXISTING_SALT_FILE_NAME = "existing-salt.txt";
+  private static final String INVENTED_PRIVATE_SALT = "0123456789abcdef0123456789abcdef";
+  private static final String INVENTED_PROJECT_SALT = "fedcba9876543210fedcba9876543210";
+
+  private static File writeFile(Path folder, String name, String content) throws IOException {
+    return Files.writeString(folder.resolve(name), content).toFile();
+  }
+
+  private static List<String> fileNames(Path folder) throws IOException {
+    try (var files = Files.list(folder)) {
+      return files.map(file -> file.getFileName().toString()).sorted().toList();
+    }
+  }
+
+  private static void assertSiteRefused(String siteID, String siteName, String expectedMessage) throws FileNotFoundException {
+    List<Site> sites = List.of(new Site(siteID, siteName));
+    SaltEngine engine = new SaltEngine();
+    LinkjaException exception = assertThrows(LinkjaException.class, () -> engine.validateSites(sites));
+    assertEquals(expectedMessage, exception.getMessage());
+  }
+
+  @Test
+  void validateSites_CommaInSiteID() throws FileNotFoundException {
+    assertSiteRefused("0,1", "Test 1",
+      "The site ID '0,1' has a comma. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.");
+  }
+
+  @Test
+  void validateSites_CommaInSiteName() throws FileNotFoundException {
+    assertSiteRefused("001", NAME_WITH_COMMA,
+      "The site name '" + NAME_WITH_COMMA + "' has a comma. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.");
+  }
+
+  @Test
+  void validateSites_LineBreakInSiteName() throws FileNotFoundException {
+    assertSiteRefused("001", NAME_WITH_LINE_FEED,
+      "The site name '" + NAME_WITH_LINE_FEED + "' has a line feed. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.");
+    assertSiteRefused("001", NAME_WITH_CARRIAGE_RETURN,
+      "The site name '" + NAME_WITH_CARRIAGE_RETURN + "' has a carriage return. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.");
+  }
+
+  @Test
+  void validateSites_LineBreakInSiteID() throws FileNotFoundException {
+    assertSiteRefused("0\n1", "Test 1",
+      "The site ID '0\n1' has a line feed. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.");
+  }
+
+  @Test
+  void setProjectName_CommaOrLineBreak() {
+    SaltEngine engine = new SaltEngine();
+    LinkjaException exception = assertThrows(LinkjaException.class, () -> engine.setProjectName("Test, Project"));
+    assertEquals("The project name 'Test, Project' has a comma. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.",
+      exception.getMessage());
+
+    exception = assertThrows(LinkjaException.class, () -> engine.setProjectName("Test\nProject"));
+    assertEquals("The project name 'Test\nProject' has a line feed. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.",
+      exception.getMessage());
+
+    exception = assertThrows(LinkjaException.class, () -> engine.setProjectName("Test\rProject"));
+    assertEquals("The project name 'Test\rProject' has a carriage return. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.",
+      exception.getMessage());
+    assertNull(engine.getProjectName());
+  }
+
+  @Test
+  void generate_CommaInSiteNameWritesNoSaltFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,\"" + NAME_WITH_COMMA + "\"\n");
+    SaltEngine engine = new SaltEngine();
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    assertThrows(LinkjaException.class, engine::generate);
+    assertEquals(List.of(SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @Test
+  void generate_KeepsSaltFileLayout(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    SaltEngine engine = new SaltEngine();
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+    engine.generate();
+
+    List<String> names = fileNames(folder);
+    assertEquals(3, names.size());
+    HashSet<String> siteValues = new HashSet<String>();
+    HashSet<String> privateSalts = new HashSet<String>();
+    HashSet<String> projectSalts = new HashSet<String>();
+    for (String name : names) {
+      if (name.equals(SITES_FILE_NAME)) {
+        continue;
+      }
+      List<String> lines = Files.readAllLines(folder.resolve(name));
+      assertEquals(1, lines.size());
+      String[] values = lines.get(0).split(",", -1);
+      assertEquals(5, values.length);
+      siteValues.add(values[0] + "," + values[1]);
+      assertEquals(SaltEngine.DEFAULT_TOKEN_LENGTH * 2, values[2].length());
+      privateSalts.add(values[2]);
+      assertEquals(SaltEngine.DEFAULT_TOKEN_LENGTH * 2, values[3].length());
+      projectSalts.add(values[3]);
+      assertEquals(PROJECT_NAME, values[4]);
+    }
+    assertEquals(new HashSet<String>(List.of("001,Test 1", "002,Test 2")), siteValues);
+    assertEquals(2, privateSalts.size());
+    assertEquals(1, projectSalts.size());
+  }
+
+  @Test
+  void addSites_CommaInSiteNameWritesNoSaltFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "003,\"" + NAME_WITH_COMMA + "\"\n");
+    File saltFile = writeFile(folder, EXISTING_SALT_FILE_NAME,
+      String.join(",", "001", "Test 1", INVENTED_PRIVATE_SALT, INVENTED_PROJECT_SALT, PROJECT_NAME) + "\n");
+    SaltEngine engine = new SaltEngine();
+    engine.setSitesFile(sitesFile);
+    engine.setSaltFile(saltFile);
+
+    assertThrows(LinkjaException.class, engine::addSites);
+    assertEquals(List.of(EXISTING_SALT_FILE_NAME, SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @Test
+  void addSites_SaltFileWithSixValues(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "003,Test 3\n");
+    // The name of the first site has a comma, so this file has six values
+    File saltFile = writeFile(folder, EXISTING_SALT_FILE_NAME,
+      String.join(",", "001", NAME_WITH_COMMA, INVENTED_PRIVATE_SALT, INVENTED_PROJECT_SALT, PROJECT_NAME) + "\n");
+    assertEquals(6, Files.readAllLines(saltFile.toPath()).get(0).split(",", -1).length);
+    SaltEngine engine = new SaltEngine();
+    engine.setSitesFile(sitesFile);
+    engine.setSaltFile(saltFile);
+
+    LinkjaException exception = assertThrows(LinkjaException.class, engine::addSites);
+    assertEquals(String.format("The salt file %s must have exactly one line with 5 values. Make this salt file again.", saltFile),
+      exception.getMessage());
+    assertEquals(List.of(EXISTING_SALT_FILE_NAME, SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @Test
+  void addSites_SaltFileWithFiveValues(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "003,Test 3\n");
+    File saltFile = writeFile(folder, EXISTING_SALT_FILE_NAME,
+      String.join(",", "001", "Test 1", INVENTED_PRIVATE_SALT, INVENTED_PROJECT_SALT, PROJECT_NAME) + "\n");
+    SaltEngine engine = new SaltEngine();
+    engine.setSitesFile(sitesFile);
+    engine.setSaltFile(saltFile);
+    engine.addSites();
+
+    List<String> names = new ArrayList<String>(fileNames(folder));
+    assertEquals(3, names.size());
+    names.remove(EXISTING_SALT_FILE_NAME);
+    names.remove(SITES_FILE_NAME);
+    String[] values = Files.readAllLines(folder.resolve(names.get(0))).get(0).split(",", -1);
+    assertEquals(5, values.length);
+    assertEquals("003", values[0]);
+    assertEquals("Test 3", values[1]);
+    assertEquals(SaltEngine.DEFAULT_TOKEN_LENGTH * 2, values[2].length());
+    assertEquals(INVENTED_PROJECT_SALT, values[3]);
+    assertEquals(PROJECT_NAME, values[4]);
   }
 
   @Test
