@@ -180,15 +180,21 @@ class SaltEngineTest {
   @Test
   void validateSites_LineBreakInSiteName() throws FileNotFoundException {
     assertSiteRefused("001", NAME_WITH_LINE_FEED,
-      "The site name '" + NAME_WITH_LINE_FEED + "' has a line feed. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.");
+      "The site name 'North Clinic\\nMedical Center East' has a line feed. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.");
     assertSiteRefused("001", NAME_WITH_CARRIAGE_RETURN,
-      "The site name '" + NAME_WITH_CARRIAGE_RETURN + "' has a carriage return. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.");
+      "The site name 'North Clinic\\rMedical Center East' has a carriage return. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.");
   }
 
   @Test
   void validateSites_LineBreakInSiteID() throws FileNotFoundException {
     assertSiteRefused("0\n1", "Test 1",
-      "The site ID '0\n1' has a line feed. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.");
+      "The site ID '0\\n1' has a line feed. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.");
+  }
+
+  @Test
+  void validateSites_CommaBeforeLineBreaksShowsEachLineBreak() throws FileNotFoundException {
+    assertSiteRefused("001", "North Clinic,\r\nMedical Center East",
+      "The site name 'North Clinic,\\r\\nMedical Center East' has a comma. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.");
   }
 
   @Test
@@ -199,11 +205,11 @@ class SaltEngineTest {
       exception.getMessage());
 
     exception = assertThrows(LinkjaException.class, () -> engine.setProjectName("Test\nProject"));
-    assertEquals("The project name 'Test\nProject' has a line feed. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.",
+    assertEquals("The project name 'Test\\nProject' has a line feed. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.",
       exception.getMessage());
 
     exception = assertThrows(LinkjaException.class, () -> engine.setProjectName("Test\rProject"));
-    assertEquals("The project name 'Test\rProject' has a carriage return. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.",
+    assertEquals("The project name 'Test\\rProject' has a carriage return. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.",
       exception.getMessage());
     assertNull(engine.getProjectName());
   }
@@ -280,6 +286,32 @@ class SaltEngineTest {
     assertEquals(String.format("The salt file %s must have exactly one line with 5 values. Make this salt file again.", saltFile),
       exception.getMessage());
     assertEquals(List.of(EXISTING_SALT_FILE_NAME, SITES_FILE_NAME), fileNames(folder));
+  }
+
+  private static void assertExistingSaltFileRefused(Path folder, String saltFileContent) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "003,Test 3\n");
+    File saltFile = writeFile(folder, EXISTING_SALT_FILE_NAME, saltFileContent);
+    SaltEngine engine = new SaltEngine();
+    engine.setSitesFile(sitesFile);
+    engine.setSaltFile(saltFile);
+
+    LinkjaException exception = assertThrows(LinkjaException.class, engine::addSites);
+    assertEquals(String.format("The salt file %s must have exactly one line with 5 values. Make this salt file again.", saltFile),
+      exception.getMessage());
+    assertEquals(List.of(EXISTING_SALT_FILE_NAME, SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @Test
+  void addSites_SaltFileWithCommaAtEndOfLine(@TempDir Path folder) throws Exception {
+    assertExistingSaltFileRefused(folder,
+      String.join(",", "001", "Test 1", INVENTED_PRIVATE_SALT, INVENTED_PROJECT_SALT, PROJECT_NAME) + ",\n");
+  }
+
+  @Test
+  void addSites_SaltFileWithTwoLines(@TempDir Path folder) throws Exception {
+    assertExistingSaltFileRefused(folder,
+      String.join(",", "001", "Test 1", INVENTED_PRIVATE_SALT, INVENTED_PROJECT_SALT, PROJECT_NAME) + "\n"
+        + String.join(",", "002", "Test 2", INVENTED_PRIVATE_SALT, INVENTED_PROJECT_SALT, PROJECT_NAME) + "\n");
   }
 
   @Test
@@ -525,6 +557,61 @@ class SaltEngineTest {
     assertTrue(exception.getMessage().contains("No space left on device"));
     assertTrue(exception.getMessage().contains("Could not delete created files: " + firstFileName));
     assertSame(firstError, exception.getCause());
+    assertEquals(List.of(SITES_FILE_NAME, firstFileName).stream().sorted().toList(), fileNames(folder));
+  }
+
+  @Test
+  void generate_ErrorInSaveLeavesNoSaltFileAndThrowsTheSameError(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    Error error = new Error("Simulated error");
+    SaltEngine engine = new SaltEngine() {
+      private int saveCalls = 0;
+
+      @Override
+      protected void saveSaltFile(SaltFile file, File destination) throws Exception {
+        saveCalls++;
+        if (saveCalls == 2) {
+          Files.writeString(destination.toPath(), "partial");
+          throw error;
+        }
+        super.saveSaltFile(file, destination);
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    assertSame(error, assertThrows(Error.class, engine::generate));
+    assertEquals(List.of(SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @Test
+  void generate_ErrorAndFailedDeleteNamesTheFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    String firstFileName = new SaltFile().getSaltFileName(PROJECT_NAME, "001");
+    Error error = new Error("Simulated error");
+    SaltEngine engine = new SaltEngine() {
+      private int saveCalls = 0;
+
+      @Override
+      protected void saveSaltFile(SaltFile file, File destination) throws Exception {
+        saveCalls++;
+        if (saveCalls == 2) {
+          // A folder that is not empty cannot be deleted
+          Path firstFile = folder.resolve(firstFileName);
+          Files.delete(firstFile);
+          Files.createDirectory(firstFile);
+          Files.createFile(firstFile.resolve("blocker"));
+          throw error;
+        }
+        super.saveSaltFile(file, destination);
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    LinkjaException exception = assertThrows(LinkjaException.class, engine::generate);
+    assertTrue(exception.getMessage().contains("Could not delete created files: " + firstFileName));
+    assertSame(error, exception.getCause());
     assertEquals(List.of(SITES_FILE_NAME, firstFileName).stream().sorted().toList(), fileNames(folder));
   }
 
