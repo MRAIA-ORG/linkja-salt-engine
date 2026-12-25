@@ -61,34 +61,7 @@ The program is expecting a minimum of three parameters:
  -salt,--saltFile <arg>            The path to your encrypted salt file for the existing project
 ```
 
-### Characters That Are Refused
-A salt file puts its five values on one line with commas between them: site ID, site name, private salt, project salt, project name. A comma in a name moves the values after it one place, and that site then makes hashes that match nobody.
-
-Both modes stop before they write a salt file when a site ID, a site name or the project name has one of these characters:
-
-* a comma (`,`)
-* a carriage return
-* a line feed
-
-The message gives the value and the character. Change the value and run the program again.
-
-`--addSites` also stops when the existing salt file does not have exactly one line with five values. Make that salt file again, from a site list without the characters above.
-
-Both modes also stop before they write a file when a target salt file is already in the folder (e.g. a second run on the same day). They also stop when two sites give the same salt file name. Names are compared without case.
-
-To run again, use a new folder, or move the named files out of the folder. Each `--generateProject` run makes a new project salt, so send the new files to all sites. Do not mix them with files of an earlier run.
-
-### Find a Salt File With More Than Five Values
-A good salt file has one line with exactly four commas. To check all salt files in a folder (macOS or Linux), run this in that folder:
-
-```
-awk -F',' 'NF != 5 { print FILENAME ": " NF " values" }' *.txt
-```
-
-The command prints nothing when each line has five values. It prints the file name and the number of values for each line that does not, e.g. `Project_002_20261225.txt: 6 values`. It does not print the values.
-
-
-**Examples:**
+### Examples
 
 Display the version information
 
@@ -104,3 +77,49 @@ where the JAR is located.
 java -Djava.library.path=. -jar SaltEngine-1.0-jar-with-dependencies.jar --generateProject
   --siteFile data/sites.csv --projectName "Test Project"
 ```
+
+### Characters That Are Refused
+A salt file puts its five values on one line with commas between them: site ID, site name, private salt, project salt, project name. A comma in a name moves the values after it one place, and that site then makes hashes that match nobody.
+
+Both modes stop before they write a salt file when a site ID, a site name or the project name has one of these characters:
+
+* a comma (`,`)
+* a carriage return
+* a line feed
+
+The message gives the value and the character. It shows a carriage return as `\r` and a line feed as `\n`. Change the value and run the program again.
+
+`--addSites` also stops when the existing salt file does not have exactly one line with five values. Make that salt file again, as the next section says.
+
+Both modes also stop before they write a file when a target salt file is already in the folder (e.g. a second run on the same day). They also stop when two sites give the same salt file name. Names are compared without case.
+
+To run again, use a new folder, or move the named files out of the folder. Each `--generateProject` run makes a new project salt, so send the new files to all sites. Do not mix them with files of an earlier run.
+
+### Make One Salt File Again
+Do not use `--generateProject` for one site, because it makes a new project salt. Use `--addSites`. It takes the project salt and the project name from the salt file that you give it.
+
+1. Make a new folder. In it, make a site list that holds only the site of the bad salt file. Remove the characters above from its site ID and site name.
+2. Run `--addSites` with that site list and the good salt file of another site of the same project, e.g.
+
+```
+java -Djava.library.path=. -jar SaltEngine.jar --addSites --siteFile repair/sites.csv --saltFile Project_001_20261225.txt
+```
+
+3. Send the new file from that folder to the site. It has the project salt of the project and a new private salt. Do not use the bad file again.
+
+If no salt file of the project is good (e.g. the project name had a comma), `--addSites` cannot read the project salt. Run `--generateProject` for all sites, with a project name without the characters above, and send the new files to all sites.
+
+### Find a Salt File With More Than Five Values
+A good salt file has one line with exactly four commas. To check all salt files in a folder (macOS or Linux), run this in that folder:
+
+```
+awk -F',' 'NF != 5 { print FILENAME ": " NF " values" }' *.txt
+```
+
+The command prints nothing when each line has five values. It prints the file name and the number of values for each line that does not, e.g. `Project_002_20261225.txt: 6 values`. It does not print the values.
+
+The command only counts the values on each line, so it does not find each file that `--addSites` refuses. For example, it prints nothing for these files:
+
+* a file with two or more good lines
+* an empty file
+* a file with a carriage return in a name
