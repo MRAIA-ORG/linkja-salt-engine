@@ -389,6 +389,83 @@ class SaltEngineTest {
   }
 
   @Test
+  void generate_SaveFailsBeforeCreatingSecondFileDeletesFirstFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    String unrelatedContent = "keep me\n";
+    writeFile(folder, "notes.txt", unrelatedContent);
+    SaltEngine engine = new SaltEngine() {
+      private int saveCalls = 0;
+
+      @Override
+      protected void saveSaltFile(SaltFile file, File destination) throws Exception {
+        saveCalls++;
+        if (saveCalls == 2) {
+          throw new IOException("Simulated write failure before creating file");
+        }
+        super.saveSaltFile(file, destination);
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    assertThrows(IOException.class, engine::generate);
+    assertEquals(List.of("notes.txt", SITES_FILE_NAME), fileNames(folder));
+    assertEquals(unrelatedContent, Files.readString(folder.resolve("notes.txt")));
+  }
+
+  @Test
+  void generate_SaveFailsAfterCreatingSecondFileDeletesBothFiles(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    SaltEngine engine = new SaltEngine() {
+      private int saveCalls = 0;
+
+      @Override
+      protected void saveSaltFile(SaltFile file, File destination) throws Exception {
+        saveCalls++;
+        if (saveCalls == 2) {
+          Files.writeString(destination.toPath(), "partial");
+          throw new IOException("Simulated write failure after creating file");
+        }
+        super.saveSaltFile(file, destination);
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    assertThrows(IOException.class, engine::generate);
+    assertEquals(List.of(SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @Test
+  void generate_ReadBackMismatchFailsAndDeletesAllCreatedFiles(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    SaltEngine engine = new SaltEngine() {
+      private int saveCalls = 0;
+
+      @Override
+      protected void saveSaltFile(SaltFile file, File destination) throws Exception {
+        saveCalls++;
+        if (saveCalls == 2) {
+          SaltFile altered = new SaltFile();
+          altered.setSite(new Site(file.getSiteID(), "Wrong Site Name"));
+          altered.setPrivateSalt(file.getPrivateSalt());
+          altered.setProjectSalt(file.getProjectSalt());
+          altered.setProjectName(file.getProjectName());
+          altered.save(destination);
+          return;
+        }
+        super.saveSaltFile(file, destination);
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    LinkjaException exception = assertThrows(LinkjaException.class, engine::generate);
+    assertTrue(exception.getMessage().contains("did not match written values"));
+    assertEquals(List.of(SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @Test
   void generateToken_SizeViolation() {
     SaltEngine engine = new SaltEngine();
     LinkjaException exception = assertThrows(LinkjaException.class, () -> engine.generateToken(-1));

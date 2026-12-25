@@ -74,6 +74,8 @@ The message gives the value and the character. Change the value and run the prog
 
 `--addSites` also stops when the existing salt file does not have exactly one line with five values. Make that salt file again, from a site list without the characters above.
 
+Both modes also stop before writing any file when a target salt file already exists in the folder (such as a second run on the same day) or when two sites produce the same salt file name.
+
 ### Find a Salt File With More Than Five Values
 A good salt file has one line with exactly four commas. To check all salt files in a folder (macOS or Linux), run this in that folder:
 
