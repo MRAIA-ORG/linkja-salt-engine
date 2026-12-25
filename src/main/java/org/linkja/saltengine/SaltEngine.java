@@ -9,8 +9,8 @@ import org.linkja.crypto.Library;
 import java.io.*;
 import java.net.URI;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.*;
 
 public class SaltEngine {
@@ -117,6 +117,8 @@ public class SaltEngine {
     setSaltFile(file);
   }
 
+  private record PlannedSaltFile(SaltFile saltFile, File targetFile) {}
+
   /**
    * Generate the salts for the configured sites
    */
@@ -124,10 +126,9 @@ public class SaltEngine {
     Path parentPath = getSiteFileParentPath();
     List<Site> sites = loadSites(this.sitesFile);
     validateSites(sites);
+    List<File> targetFiles = resolveAndCheckTargetFiles(sites, this.projectName, parentPath);
     String projectToken = generateToken();
-    for (Site site : sites) {
-      generateSaltFile(site, generateToken(), projectToken, this.projectName, parentPath);
-    }
+    generateAllSaltFiles(sites, targetFiles, projectToken, this.projectName);
   }
 
   public void addSites() throws Exception {
@@ -141,9 +142,8 @@ public class SaltEngine {
     String projectToken = existingFile.getProjectSalt();
     String projectName = existingFile.getProjectName();
 
-    for (Site site : sites) {
-      generateSaltFile(site, generateToken(), projectToken, projectName, parentPath);
-    }
+    List<File> targetFiles = resolveAndCheckTargetFiles(sites, projectName, parentPath);
+    generateAllSaltFiles(sites, targetFiles, projectToken, projectName);
   }
 
   /**
@@ -162,15 +162,119 @@ public class SaltEngine {
     }
   }
 
-  private void generateSaltFile(Site site, String privateToken, String projectToken, String projectName, Path parentPath) throws Exception {
-    SaltFile file = new SaltFile();
-    file.setSite(site);
-    file.setPrivateSalt(privateToken);
-    file.setProjectSalt(projectToken);
-    file.setProjectName(projectName);
+  /**
+   * Build all target salt file paths and refuse before writing if any name collides (case-insensitive) or already exists.
+   */
+  private List<File> resolveAndCheckTargetFiles(List<Site> sites, String projectName, Path parentPath) throws LinkjaException {
+    List<File> targetFiles = new ArrayList<>(sites.size());
+    Set<String> seenNames = new HashSet<>();
+    List<String> duplicateNames = new ArrayList<>();
+    List<String> existingNames = new ArrayList<>();
+    SaltFile nameHelper = new SaltFile();
 
-    File encryptedSaltFile = Paths.get(parentPath.toString(), file.getSaltFileName(file.getProjectName(), site.getSiteID())).toFile();
-    file.save(encryptedSaltFile);
+    for (Site site : sites) {
+      String fileName = nameHelper.getSaltFileName(projectName, site.getSiteID());
+      if (!seenNames.add(fileName.toLowerCase(Locale.ROOT))) {
+        duplicateNames.add(fileName);
+      }
+      File targetFile = parentPath.resolve(fileName).toFile();
+      if (Files.exists(targetFile.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+        existingNames.add(fileName);
+      }
+      targetFiles.add(targetFile);
+    }
+
+    if (!duplicateNames.isEmpty()) {
+      throw new LinkjaException("Two or more sites produce the same salt file name: " + String.join(", ", duplicateNames));
+    }
+    if (!existingNames.isEmpty()) {
+      throw new LinkjaException("Target salt file already exists, so no files were written: " + String.join(", ", existingNames));
+    }
+    return targetFiles;
+  }
+
+  private void generateAllSaltFiles(List<Site> sites, List<File> targetFiles, String projectToken, String projectName) throws Exception {
+    List<PlannedSaltFile> plannedFiles = new ArrayList<>(sites.size());
+    for (int i = 0; i < sites.size(); i++) {
+      SaltFile file = new SaltFile();
+      file.setSite(sites.get(i));
+      file.setPrivateSalt(generateToken());
+      file.setProjectSalt(projectToken);
+      file.setProjectName(projectName);
+      plannedFiles.add(new PlannedSaltFile(file, targetFiles.get(i)));
+    }
+
+    List<File> createdFiles = new ArrayList<>();
+    for (PlannedSaltFile planned : plannedFiles) {
+      File target = planned.targetFile();
+      try {
+        createTargetFile(target);
+        createdFiles.add(target);
+        saveSaltFile(planned.saltFile(), target);
+        verifySavedSaltFile(planned.saltFile(), target);
+      } catch (Exception e) {
+        List<String> remaining = deleteCreatedFiles(createdFiles);
+        if (!remaining.isEmpty()) {
+          throw withCause(String.format("Failed to write salt files: %s. Could not delete created files: %s",
+                  e.getMessage(), String.join(", ", remaining)), e);
+        }
+        throw e;
+      }
+    }
+  }
+
+  /**
+   * Make an empty target file. This fails when something already has the name, so a run only writes and deletes
+   * files that it made.
+   */
+  private static void createTargetFile(File target) throws LinkjaException {
+    try {
+      Files.createFile(target.toPath());
+    } catch (IOException e) {
+      throw withCause(String.format("Could not create salt file %s: %s", target.getName(), e), e);
+    }
+  }
+
+  private static LinkjaException withCause(String message, Exception cause) {
+    LinkjaException exception = new LinkjaException(message);
+    exception.initCause(cause);
+    return exception;
+  }
+
+  /**
+   * Write one salt file to disk. Kept as a separate method so tests can simulate a failed save.
+   */
+  protected void saveSaltFile(SaltFile file, File destination) throws Exception {
+    file.save(destination);
+  }
+
+  private static void verifySavedSaltFile(SaltFile expected, File target) throws LinkjaException {
+    SaltFile loaded = new SaltFile();
+    try {
+      loaded.load(target);
+    } catch (Exception e) {
+      // The messages of SaltFile.load give fixed text, lengths and paths, so they hold no salt value
+      throw withCause(String.format("Failed to verify saved salt file %s: %s", target.getName(), e.getMessage()), e);
+    }
+    if (!Objects.equals(expected.getSiteID(), loaded.getSiteID())
+        || !Objects.equals(expected.getSiteName(), loaded.getSiteName())
+        || !Objects.equals(expected.getPrivateSalt(), loaded.getPrivateSalt())
+        || !Objects.equals(expected.getProjectSalt(), loaded.getProjectSalt())
+        || !Objects.equals(expected.getProjectName(), loaded.getProjectName())) {
+      throw new LinkjaException("Saved salt file did not match written values: " + target.getName());
+    }
+  }
+
+  private static List<String> deleteCreatedFiles(List<File> createdFiles) {
+    List<String> remaining = new ArrayList<>();
+    for (File created : createdFiles) {
+      try {
+        Files.deleteIfExists(created.toPath());
+      } catch (IOException e) {
+        remaining.add(created.getName());
+      }
+    }
+    return remaining;
   }
 
   /**

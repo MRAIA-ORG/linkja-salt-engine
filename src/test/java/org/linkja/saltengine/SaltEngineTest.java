@@ -2,8 +2,11 @@ package org.linkja.saltengine;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.linkja.core.FileHelper;
 import org.linkja.core.LinkjaException;
+import org.linkja.core.SaltFile;
 import org.linkja.core.Site;
 import org.mockito.Mockito;
 
@@ -11,6 +14,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -299,6 +303,294 @@ class SaltEngineTest {
     assertEquals(SaltEngine.DEFAULT_TOKEN_LENGTH * 2, values[2].length());
     assertEquals(INVENTED_PROJECT_SALT, values[3]);
     assertEquals(PROJECT_NAME, values[4]);
+  }
+
+  @Test
+  void generate_FailureAtSecondSiteLeavesNoSaltFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    SaltEngine engine = new SaltEngine() {
+      private int tokenCalls = 0;
+
+      @Override
+      public String generateToken(int tokenLength) throws LinkjaException {
+        tokenCalls++;
+        if (tokenCalls == 3) {
+          throw new LinkjaException("Simulated token failure");
+        }
+        return super.generateToken(tokenLength);
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    assertThrows(LinkjaException.class, engine::generate);
+    assertEquals(List.of(SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @Test
+  void generate_FolderWithSecondFileNameLeavesNoSaltFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    String secondFileName = new SaltFile().getSaltFileName(PROJECT_NAME, "002");
+    Files.createDirectory(folder.resolve(secondFileName));
+    SaltEngine engine = new SaltEngine();
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    assertThrows(Exception.class, engine::generate);
+    assertEquals(List.of(SITES_FILE_NAME, secondFileName).stream().sorted().toList(), fileNames(folder));
+  }
+
+  @Test
+  void generate_ExistingTargetFileStopsAndKeepsContent(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    String firstFileName = new SaltFile().getSaltFileName(PROJECT_NAME, "001");
+    String originalContent = "existing content\n";
+    File existingFile = writeFile(folder, firstFileName, originalContent);
+    SaltEngine engine = new SaltEngine();
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    assertThrows(LinkjaException.class, engine::generate);
+    assertEquals(originalContent, Files.readString(existingFile.toPath()));
+    assertEquals(List.of(SITES_FILE_NAME, firstFileName).stream().sorted().toList(), fileNames(folder));
+  }
+
+  @Test
+  void generate_CollidingSiteIdsStopAndWriteNoFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "0-1,Test 1\n01,Test 2\n");
+    SaltEngine engine = new SaltEngine();
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    assertThrows(LinkjaException.class, engine::generate);
+    assertEquals(List.of(SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @Test
+  void addSites_FailureAtSecondSiteLeavesNoNewSaltFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "002,Test 2\n003,Test 3\n");
+    String existingContent = String.join(",", "001", "Test 1", INVENTED_PRIVATE_SALT, INVENTED_PROJECT_SALT, PROJECT_NAME) + "\n";
+    File saltFile = writeFile(folder, EXISTING_SALT_FILE_NAME, existingContent);
+    SaltEngine engine = new SaltEngine() {
+      private int saveCalls = 0;
+
+      @Override
+      protected void saveSaltFile(SaltFile file, File destination) throws Exception {
+        saveCalls++;
+        if (saveCalls == 2) {
+          throw new IOException("Simulated write failure");
+        }
+        super.saveSaltFile(file, destination);
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setSaltFile(saltFile);
+
+    assertThrows(IOException.class, engine::addSites);
+    assertEquals(existingContent, Files.readString(saltFile.toPath()));
+    assertEquals(List.of(EXISTING_SALT_FILE_NAME, SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @Test
+  void generate_SaveFailsBeforeCreatingSecondFileDeletesFirstFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    String unrelatedContent = "keep me\n";
+    writeFile(folder, "notes.txt", unrelatedContent);
+    SaltEngine engine = new SaltEngine() {
+      private int saveCalls = 0;
+
+      @Override
+      protected void saveSaltFile(SaltFile file, File destination) throws Exception {
+        saveCalls++;
+        if (saveCalls == 2) {
+          throw new IOException("Simulated write failure before creating file");
+        }
+        super.saveSaltFile(file, destination);
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    assertThrows(IOException.class, engine::generate);
+    assertEquals(List.of("notes.txt", SITES_FILE_NAME), fileNames(folder));
+    assertEquals(unrelatedContent, Files.readString(folder.resolve("notes.txt")));
+  }
+
+  @Test
+  void generate_SaveFailsAfterCreatingSecondFileDeletesBothFiles(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    SaltEngine engine = new SaltEngine() {
+      private int saveCalls = 0;
+
+      @Override
+      protected void saveSaltFile(SaltFile file, File destination) throws Exception {
+        saveCalls++;
+        if (saveCalls == 2) {
+          Files.writeString(destination.toPath(), "partial");
+          throw new IOException("Simulated write failure after creating file");
+        }
+        super.saveSaltFile(file, destination);
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    assertThrows(IOException.class, engine::generate);
+    assertEquals(List.of(SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @Test
+  void generate_ReadBackMismatchFailsAndDeletesAllCreatedFiles(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    SaltEngine engine = new SaltEngine() {
+      private int saveCalls = 0;
+
+      @Override
+      protected void saveSaltFile(SaltFile file, File destination) throws Exception {
+        saveCalls++;
+        if (saveCalls == 2) {
+          SaltFile altered = new SaltFile();
+          altered.setSite(new Site(file.getSiteID(), "Wrong Site Name"));
+          altered.setPrivateSalt(file.getPrivateSalt());
+          altered.setProjectSalt(file.getProjectSalt());
+          altered.setProjectName(file.getProjectName());
+          altered.save(destination);
+          return;
+        }
+        super.saveSaltFile(file, destination);
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    LinkjaException exception = assertThrows(LinkjaException.class, engine::generate);
+    assertTrue(exception.getMessage().contains("did not match written values"));
+    assertEquals(List.of(SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void generate_SecondFileMadeByAnotherProgramKeepsItsContent(boolean writable, @TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    Path otherFile = folder.resolve(new SaltFile().getSaltFileName(PROJECT_NAME, "002"));
+    SaltEngine engine = new SaltEngine() {
+      private int saveCalls = 0;
+
+      @Override
+      protected void saveSaltFile(SaltFile file, File destination) throws Exception {
+        saveCalls++;
+        if (saveCalls == 1) {
+          Files.writeString(otherFile, "other program\n");
+          assertTrue(otherFile.toFile().setWritable(writable));
+        }
+        super.saveSaltFile(file, destination);
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    Exception exception = assertThrows(Exception.class, engine::generate);
+    assertEquals("other program\n", Files.readString(otherFile));
+    assertTrue(exception.getMessage().startsWith("Could not create salt file " + otherFile.getFileName()));
+    assertInstanceOf(FileAlreadyExistsException.class, exception.getCause());
+    assertEquals(List.of(SITES_FILE_NAME, otherFile.getFileName().toString()).stream().sorted().toList(), fileNames(folder));
+  }
+
+  @Test
+  void generate_FailedDeleteKeepsFirstErrorAndNamesTheFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    String firstFileName = new SaltFile().getSaltFileName(PROJECT_NAME, "001");
+    IOException firstError = new IOException("No space left on device");
+    SaltEngine engine = new SaltEngine() {
+      private int saveCalls = 0;
+
+      @Override
+      protected void saveSaltFile(SaltFile file, File destination) throws Exception {
+        saveCalls++;
+        if (saveCalls == 2) {
+          // A folder that is not empty cannot be deleted
+          Path firstFile = folder.resolve(firstFileName);
+          Files.delete(firstFile);
+          Files.createDirectory(firstFile);
+          Files.createFile(firstFile.resolve("blocker"));
+          throw firstError;
+        }
+        super.saveSaltFile(file, destination);
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    LinkjaException exception = assertThrows(LinkjaException.class, engine::generate);
+    assertTrue(exception.getMessage().contains("No space left on device"));
+    assertTrue(exception.getMessage().contains("Could not delete created files: " + firstFileName));
+    assertSame(firstError, exception.getCause());
+    assertEquals(List.of(SITES_FILE_NAME, firstFileName).stream().sorted().toList(), fileNames(folder));
+  }
+
+  @Test
+  void generate_UnreadableSavedFileKeepsTheReasonWithoutSaltValues(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n");
+    List<String> salts = new ArrayList<>();
+    SaltEngine engine = new SaltEngine() {
+      @Override
+      protected void saveSaltFile(SaltFile file, File destination) throws Exception {
+        salts.add(file.getPrivateSalt());
+        salts.add(file.getProjectSalt());
+        // A project salt that is too short makes SaltFile.load throw
+        Files.writeString(destination.toPath(),
+          String.join(",", "001", "Test 1", file.getPrivateSalt(), "short", PROJECT_NAME) + "\n");
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    LinkjaException exception = assertThrows(LinkjaException.class, engine::generate);
+    assertNotNull(exception.getCause());
+    assertTrue(exception.getMessage().contains(exception.getCause().getMessage()));
+    for (String salt : salts) {
+      assertFalse(exception.getMessage().contains(salt));
+      assertFalse(exception.getCause().getMessage().contains(salt));
+    }
+    assertEquals(List.of(SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, 1, 2, 3, 4})
+  void generate_ReadBackDifferenceInAnyValueFails(int position, @TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n");
+    List<String> salts = new ArrayList<>();
+    SaltEngine engine = new SaltEngine() {
+      @Override
+      protected void saveSaltFile(SaltFile file, File destination) throws Exception {
+        salts.add(file.getPrivateSalt());
+        salts.add(file.getProjectSalt());
+        String[] values = {file.getSiteID(), file.getSiteName(), file.getPrivateSalt(), file.getProjectSalt(), file.getProjectName()};
+        values[position] = "differentValue";
+        Files.writeString(destination.toPath(), String.join(",", values) + "\n");
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    LinkjaException exception = assertThrows(LinkjaException.class, engine::generate);
+    assertTrue(exception.getMessage().contains("did not match written values"));
+    for (String salt : salts) {
+      assertFalse(exception.getMessage().contains(salt));
+    }
+    assertEquals(List.of(SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @Test
+  void generate_SiteIdsThatDifferOnlyInCaseWriteNoFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "ab,Test 1\nAB,Test 2\n");
+    SaltEngine engine = new SaltEngine();
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    LinkjaException exception = assertThrows(LinkjaException.class, engine::generate);
+    assertTrue(exception.getMessage().startsWith("Two or more sites produce the same salt file name"));
+    assertEquals(List.of(SITES_FILE_NAME), fileNames(folder));
   }
 
   @Test
