@@ -214,7 +214,8 @@ public class SaltEngine {
         createdFiles.add(target);
         saveSaltFile(planned.saltFile(), target);
         verifySavedSaltFile(planned.saltFile(), target);
-      } catch (Exception e) {
+      } catch (Throwable e) {
+        // Throwable, so that an Error (e.g. no memory) also leaves no salt file of this run
         List<String> remaining = deleteCreatedFiles(createdFiles);
         if (!remaining.isEmpty()) {
           throw withCause(String.format("Failed to write salt files: %s. Could not delete created files: %s",
@@ -237,7 +238,7 @@ public class SaltEngine {
     }
   }
 
-  private static LinkjaException withCause(String message, Exception cause) {
+  private static LinkjaException withCause(String message, Throwable cause) {
     LinkjaException exception = new LinkjaException(message);
     exception.initCause(cause);
     return exception;
