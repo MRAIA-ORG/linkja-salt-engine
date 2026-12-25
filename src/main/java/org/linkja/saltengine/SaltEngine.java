@@ -72,6 +72,8 @@ public class SaltEngine {
 
   /**
    * Refuse a value that the salt file cannot hold, because the value has the salt file delimiter or a line break.
+   * The error message shows a carriage return as \r and a line feed as \n, so the value cannot change how the
+   * message prints.
    * @param label What the value is, for the error message (e.g. "site name")
    * @param value The value to check
    * @throws LinkjaException
@@ -80,7 +82,7 @@ public class SaltEngine {
     for (String[] refused : REFUSED_IN_SALT_FILE_VALUES) {
       if (value.contains(refused[0])) {
         throw new LinkjaException(String.format("The %s '%s' has a %s. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.",
-                label, value, refused[1]));
+                label, value.replace("\r", "\\r").replace("\n", "\\n"), refused[1]));
       }
     }
   }
