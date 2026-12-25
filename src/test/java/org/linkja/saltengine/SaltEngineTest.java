@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.linkja.core.FileHelper;
 import org.linkja.core.LinkjaException;
+import org.linkja.core.SaltFile;
 import org.linkja.core.Site;
 import org.mockito.Mockito;
 
@@ -299,6 +300,92 @@ class SaltEngineTest {
     assertEquals(SaltEngine.DEFAULT_TOKEN_LENGTH * 2, values[2].length());
     assertEquals(INVENTED_PROJECT_SALT, values[3]);
     assertEquals(PROJECT_NAME, values[4]);
+  }
+
+  @Test
+  void generate_FailureAtSecondSiteLeavesNoSaltFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    SaltEngine engine = new SaltEngine() {
+      private int tokenCalls = 0;
+
+      @Override
+      public String generateToken(int tokenLength) throws LinkjaException {
+        tokenCalls++;
+        if (tokenCalls == 3) {
+          throw new LinkjaException("Simulated token failure");
+        }
+        return super.generateToken(tokenLength);
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    assertThrows(LinkjaException.class, engine::generate);
+    assertEquals(List.of(SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @Test
+  void generate_FolderWithSecondFileNameLeavesNoSaltFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    String secondFileName = new SaltFile().getSaltFileName(PROJECT_NAME, "002");
+    Files.createDirectory(folder.resolve(secondFileName));
+    SaltEngine engine = new SaltEngine();
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    assertThrows(Exception.class, engine::generate);
+    assertEquals(List.of(SITES_FILE_NAME, secondFileName).stream().sorted().toList(), fileNames(folder));
+  }
+
+  @Test
+  void generate_ExistingTargetFileStopsAndKeepsContent(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "001,Test 1\n002,Test 2\n");
+    String firstFileName = new SaltFile().getSaltFileName(PROJECT_NAME, "001");
+    String originalContent = "existing content\n";
+    File existingFile = writeFile(folder, firstFileName, originalContent);
+    SaltEngine engine = new SaltEngine();
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    assertThrows(LinkjaException.class, engine::generate);
+    assertEquals(originalContent, Files.readString(existingFile.toPath()));
+    assertEquals(List.of(SITES_FILE_NAME, firstFileName).stream().sorted().toList(), fileNames(folder));
+  }
+
+  @Test
+  void generate_CollidingSiteIdsStopAndWriteNoFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "0-1,Test 1\n01,Test 2\n");
+    SaltEngine engine = new SaltEngine();
+    engine.setSitesFile(sitesFile);
+    engine.setProjectName(PROJECT_NAME);
+
+    assertThrows(LinkjaException.class, engine::generate);
+    assertEquals(List.of(SITES_FILE_NAME), fileNames(folder));
+  }
+
+  @Test
+  void addSites_FailureAtSecondSiteLeavesNoNewSaltFile(@TempDir Path folder) throws Exception {
+    File sitesFile = writeFile(folder, SITES_FILE_NAME, "002,Test 2\n003,Test 3\n");
+    String existingContent = String.join(",", "001", "Test 1", INVENTED_PRIVATE_SALT, INVENTED_PROJECT_SALT, PROJECT_NAME) + "\n";
+    File saltFile = writeFile(folder, EXISTING_SALT_FILE_NAME, existingContent);
+    SaltEngine engine = new SaltEngine() {
+      private int tokenCalls = 0;
+
+      @Override
+      public String generateToken(int tokenLength) throws LinkjaException {
+        tokenCalls++;
+        if (tokenCalls == 2) {
+          throw new LinkjaException("Simulated token failure");
+        }
+        return super.generateToken(tokenLength);
+      }
+    };
+    engine.setSitesFile(sitesFile);
+    engine.setSaltFile(saltFile);
+
+    assertThrows(LinkjaException.class, engine::addSites);
+    assertEquals(existingContent, Files.readString(saltFile.toPath()));
+    assertEquals(List.of(EXISTING_SALT_FILE_NAME, SITES_FILE_NAME), fileNames(folder));
   }
 
   @Test
