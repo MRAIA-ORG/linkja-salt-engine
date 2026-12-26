@@ -22,7 +22,7 @@ CI runs the same steps on each pull request. See `.github/workflows/ci.yml`.
 
 ## Program Use
 You can run the executable JAR file using the standard Java command:
-`java -jar SaltEngine-1.0-jar-with-dependencies.jar `
+`java -jar SaltEngine-0.5-jar-with-dependencies.jar`
 
 The program has two modes that can be invoked - the primary one (enabled with `--generateProject`) will create a set of salt files for multiple sites in a project.
 The second mode allows you to add one or more sites to an existing project (enabled with `--addSites`).
@@ -58,7 +58,7 @@ The program is expecting a minimum of three parameters:
 
 ```
  -sf,--siteFile <arg>              The path to a file containing the site definitions
- -salt,--saltFile <arg>            The path to your encrypted salt file for the existing project
+ -salt,--saltFile <arg>            The path to your salt file for the existing project
 ```
 
 ### Examples
@@ -66,7 +66,7 @@ The program is expecting a minimum of three parameters:
 Display the version information
 
 ```
-java -Djava.library.path=. -jar SaltEngine-1.0-jar-with-dependencies.jar --version
+java -Djava.library.path=. -jar SaltEngine-0.5-jar-with-dependencies.jar --version
 ```
 
 Create salt files for a project named 'Test Project', for all sites specified in a
@@ -74,8 +74,7 @@ file named `sites.csv`.  The CSV file is located in a subdirectory (`data`) rela
 where the JAR is located.
 
 ```
-java -Djava.library.path=. -jar SaltEngine-1.0-jar-with-dependencies.jar --generateProject
-  --siteFile data/sites.csv --projectName "Test Project"
+java -Djava.library.path=. -jar SaltEngine-0.5-jar-with-dependencies.jar --generateProject --siteFile data/sites.csv --projectName "Test Project"
 ```
 
 ### Characters That Are Refused

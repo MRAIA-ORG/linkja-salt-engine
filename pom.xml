@@ -19,7 +19,6 @@
         <mockito.version>5.25.0</mockito.version>
         <maven.surefire.version>3.7.0</maven.surefire.version>
         <commons.csv.version>1.14.1</commons.csv.version>
-        <json.version>20251224</json.version>
         <!-- Folder that holds the liblinkjacrypto library for the tests. -->
         <native.lib.dir>${project.basedir}/lib</native.lib.dir>
     </properties>
@@ -115,6 +114,7 @@
                             <goal>copy-dependencies</goal>
                         </goals>
                         <configuration>
+                            <includeScope>runtime</includeScope>
                             <outputDirectory>${project.build.directory}/lib</outputDirectory>
                             <overWriteReleases>false</overWriteReleases>
                             <overWriteSnapshots>false</overWriteSnapshots>
@@ -164,6 +164,8 @@
                             <addClasspath>true</addClasspath>
                             <classpathPrefix>lib/</classpathPrefix>
                             <mainClass>${main.runnable.class}</mainClass>
+                            <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
+                            <addDefaultSpecificationEntries>true</addDefaultSpecificationEntries>
                         </manifest>
                         <manifestEntries>
                             <Enable-Native-Access>ALL-UNNAMED</Enable-Native-Access>
