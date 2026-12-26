@@ -3,10 +3,14 @@ package org.linkja.saltengine;
 import org.apache.commons.cli.Option;
 import org.apache.commons.cli.Options;
 import org.junit.jupiter.api.Test;
+import org.w3c.dom.Document;
+import org.w3c.dom.NodeList;
 
+import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -41,6 +45,27 @@ class RunnerTest {
 
     assertTrue(output.contains("salt file"));
     assertFalse(output.toLowerCase(Locale.ROOT).contains("encrypted salt file"));
+  }
+
+  private static String readPomVersion() throws Exception {
+    Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(Path.of("pom.xml").toFile());
+    NodeList children = doc.getDocumentElement().getChildNodes();
+    for (int i = 0; i < children.getLength(); i++) {
+      if ("version".equals(children.item(i).getNodeName())) {
+        return children.item(i).getTextContent().trim();
+      }
+    }
+    throw new IllegalStateException("Missing project version in pom.xml");
+  }
+
+  @Test
+  void displayUsage_UsesVersionedJarName() throws Exception {
+    String output = captureStdOut(Runner::displayUsage);
+    String expectedJar = "SaltEngine-0.5-jar-with-dependencies.jar";
+
+    assertEquals("SaltEngine-" + readPomVersion() + "-jar-with-dependencies.jar", expectedJar);
+    assertTrue(output.contains(expectedJar));
+    assertFalse(output.contains("SaltEngine.jar"));
   }
 
   @Test
