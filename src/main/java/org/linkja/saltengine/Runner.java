@@ -5,18 +5,25 @@ import org.linkja.core.LinkjaException;
 
 public class Runner {
   public static void main(String[] args) {
+    int exitCode = run(args);
+    if (exitCode != 0) {
+      System.exit(exitCode);
+    }
+  }
+
+  static int run(String[] args) {
     Options options = setUpCommandLine();
     CommandLine cmd = parseCommandLine(options, args);
 
     // If the command line initialization failed, we will stop the program now.  Displaying instructions to the user
     // is already handled by the setup and parser methods.
     if (cmd == null) {
-      System.exit(1);
+      return 1;
     }
 
     if (cmd.hasOption("version")) {
       displayVersion();
-      System.exit(0);
+      return 0;
     }
 
     long startTime = System.nanoTime();
@@ -34,26 +41,44 @@ public class Runner {
 
       if (generateProject) {
         engine.setProjectName(cmd.getOptionValue("projectName"));
-        engine.setSitesFile(cmd.getOptionValue("siteFile"));
+        String siteFile = requireOptionValue(cmd, "siteFile", "--generateProject");
+        engine.setSitesFile(siteFile);
         engine.generate();
       }
       else {
-        engine.setSitesFile(cmd.getOptionValue("siteFile"));
-        engine.setSaltFile(cmd.getOptionValue("saltFile"));
+        String siteFile = requireOptionValue(cmd, "siteFile", "--addSites");
+        String saltFile = requireOptionValue(cmd, "saltFile", "--addSites");
+        engine.setSitesFile(siteFile);
+        engine.setSaltFile(saltFile);
         engine.addSites();
       }
     }
     catch (Exception exc) {
       displayUsage();
-      System.out.println();
-      System.out.println(exc.getMessage());
-      System.exit(1);
+      printErrorMessage(exc.getMessage());
+      return 1;
     }
 
     long endTime = System.nanoTime();
 
     double elapsedSeconds = (double)(endTime - startTime) / 1_000_000_000.0;
     System.out.printf("Total execution time: %2f sec\n", elapsedSeconds);
+    return 0;
+  }
+
+  private static String requireOptionValue(CommandLine cmd, String optionName, String modeFlag) throws LinkjaException {
+    String value = cmd.getOptionValue(optionName);
+    if (value == null || value.isBlank()) {
+      throw new LinkjaException(String.format("Please specify --%s for %s", optionName, modeFlag));
+    }
+    return value;
+  }
+
+  static void printErrorMessage(String message) {
+    if (message != null && !message.isBlank()) {
+      System.out.println();
+      System.out.println(message);
+    }
   }
 
   public static void displayVersion() {
@@ -112,8 +137,7 @@ public class Runner {
       cmd = parser.parse(options, args);
     } catch (ParseException e) {
       displayUsage();
-      System.out.println();
-      System.out.println(e.getMessage());
+      printErrorMessage(e.getMessage());
       return null;
     }
 

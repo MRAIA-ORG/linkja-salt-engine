@@ -12,6 +12,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -26,6 +27,14 @@ class RunnerTest {
       System.setOut(original);
     }
     return buffer.toString(StandardCharsets.UTF_8);
+  }
+
+  private record RunResult(int exitCode, String output) {}
+
+  private static RunResult runWithArgs(String... args) {
+    AtomicInteger exitCode = new AtomicInteger();
+    String output = captureStdOut(() -> exitCode.set(Runner.run(args)));
+    return new RunResult(exitCode.get(), output);
   }
 
   @Test
@@ -78,5 +87,80 @@ class RunnerTest {
     assertTrue(lines[1].startsWith("linkja-crypto signature: "));
     String signature = lines[1].substring("linkja-crypto signature: ".length()).trim();
     assertFalse(signature.isEmpty());
+  }
+
+  @Test
+  void run_AddSitesWithoutParametersPrintsUsageWithoutNull() {
+    RunResult result = runWithArgs("--addSites");
+
+    assertEquals(1, result.exitCode());
+    assertTrue(result.output().contains("Usage: java -jar SaltEngine-0.5-jar-with-dependencies.jar"));
+    assertTrue(result.output().contains("Please specify --siteFile for --addSites"));
+    assertFalse(result.output().toLowerCase(Locale.ROOT).contains("null"));
+  }
+
+  @Test
+  void run_AddSitesMissingSaltFilePrintsUsageWithoutNull() {
+    RunResult result = runWithArgs("--addSites", "--siteFile", "src/test/resources/valid-sites-file.csv");
+
+    assertEquals(1, result.exitCode());
+    assertTrue(result.output().contains("Usage: java -jar SaltEngine-0.5-jar-with-dependencies.jar"));
+    assertTrue(result.output().contains("Please specify --saltFile for --addSites"));
+    assertFalse(result.output().toLowerCase(Locale.ROOT).contains("null"));
+  }
+
+  @Test
+  void run_AddSitesMissingSiteFilePrintsUsageWithoutNull() {
+    RunResult result = runWithArgs("--addSites", "--saltFile", "existing-salt.txt");
+
+    assertEquals(1, result.exitCode());
+    assertTrue(result.output().contains("Usage: java -jar SaltEngine-0.5-jar-with-dependencies.jar"));
+    assertTrue(result.output().contains("Please specify --siteFile for --addSites"));
+    assertFalse(result.output().toLowerCase(Locale.ROOT).contains("null"));
+  }
+
+  @Test
+  void run_GenerateProjectMissingSiteFilePrintsUsageWithoutNull() {
+    RunResult result = runWithArgs("--generateProject", "--projectName", "TestProject");
+
+    assertEquals(1, result.exitCode());
+    assertTrue(result.output().contains("Usage: java -jar SaltEngine-0.5-jar-with-dependencies.jar"));
+    assertTrue(result.output().contains("Please specify --siteFile for --generateProject"));
+    assertFalse(result.output().toLowerCase(Locale.ROOT).contains("null"));
+  }
+
+  @Test
+  void run_GenerateProjectWithoutParametersKeepsProjectNameMessage() {
+    RunResult result = runWithArgs("--generateProject");
+
+    assertEquals(1, result.exitCode());
+    assertTrue(result.output().contains("Usage: java -jar SaltEngine-0.5-jar-with-dependencies.jar"));
+    assertTrue(result.output().contains("You must set a project name that is at least 1 non-whitespace character long"));
+    assertFalse(result.output().toLowerCase(Locale.ROOT).contains("null"));
+  }
+
+  @Test
+  void run_BlankFileParameterPrintsMissingOptionMessage() {
+    RunResult blankSite = runWithArgs("--addSites", "--siteFile", "   ");
+
+    assertEquals(1, blankSite.exitCode());
+    assertTrue(blankSite.output().contains("Please specify --siteFile for --addSites"));
+    assertFalse(blankSite.output().toLowerCase(Locale.ROOT).contains("null"));
+
+    RunResult blankSalt = runWithArgs("--addSites", "--siteFile", "src/test/resources/valid-sites-file.csv", "--saltFile", "   ");
+
+    assertEquals(1, blankSalt.exitCode());
+    assertTrue(blankSalt.output().contains("Please specify --saltFile for --addSites"));
+    assertFalse(blankSalt.output().toLowerCase(Locale.ROOT).contains("null"));
+  }
+
+  @Test
+  void printErrorMessage_SkipsNullAndBlankMessages() {
+    assertEquals("", captureStdOut(() -> Runner.printErrorMessage(null)));
+    assertEquals("", captureStdOut(() -> Runner.printErrorMessage("   ")));
+
+    String nonBlank = captureStdOut(() -> Runner.printErrorMessage("Problem found"));
+    assertTrue(nonBlank.contains("Problem found"));
+    assertFalse(nonBlank.toLowerCase(Locale.ROOT).contains("null"));
   }
 }
