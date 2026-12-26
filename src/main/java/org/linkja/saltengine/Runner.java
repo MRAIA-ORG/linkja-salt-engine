@@ -91,7 +91,7 @@ public class Runner {
     options.addOption(projectNameOpt);
 
     // Parameters for --addSite
-    Option saltFileOpt = new Option("salt", "saltFile", true, "The path to your encrypted salt file for the existing project");
+    Option saltFileOpt = new Option("salt", "saltFile", true, "The path to your salt file for the existing project");
     saltFileOpt.setRequired(false);
     options.addOption(saltFileOpt);
 
@@ -137,6 +137,6 @@ public class Runner {
     System.out.println("-------------");
     System.out.println("Required parameters:");
     System.out.println("  -sf,--siteFile <arg>              The path to a file containing the site definitions");
-    System.out.println("  -salt,--saltFile <arg>            The path to your encrypted salt file for the existing project");
+    System.out.println("  -salt,--saltFile <arg>            The path to your salt file for the existing project");
   }
 }
