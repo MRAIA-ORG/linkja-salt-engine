@@ -227,12 +227,12 @@ public class SaltEngine {
   }
 
   /**
-   * Make an empty target file. This fails when something already has the name, so a run only writes and deletes
-   * files that it made.
+   * Make an empty owner-only target file on POSIX file systems. This fails when something already has the name,
+   * so a run only writes and deletes files that it made.
    */
   private static void createTargetFile(File target) throws LinkjaException {
     try {
-      Files.createFile(target.toPath());
+      OwnerOnlyFile.createNew(target.toPath());
     } catch (IOException e) {
       throw withCause(String.format("Could not create salt file %s: %s", target.getName(), e), e);
     }

@@ -122,3 +122,10 @@ The command only counts the values on each line, so it does not find each file t
 * a file with two or more good lines
 * an empty file
 * a file with a carriage return in a name
+
+### Salt File Permissions
+On Linux and macOS, new salt files are created with owner-only permissions (`0600`, `rw-------`). If another user account on the same machine needs to read a new salt file, grant access on purpose.
+
+Salt files created by earlier versions keep their existing permissions. On Linux and macOS, restrict older salt files with `chmod 600 <salt-file>`.
+
+Note that folder access control lists (ACLs) that inherit read rules onto new files can still grant read access on macOS or Linux even when the file mode is `0600`. Store salt files in a private folder without inherited read ACLs.
