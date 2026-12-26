@@ -3,7 +3,7 @@
 ## Building
 linkja-salt-engine needs Java 25 (e.g. [Eclipse Temurin](https://adoptium.net/)) and [Maven](https://maven.apache.org/).
 
-The tests call the linkja C library. The `lib` folder holds a Windows build and an Intel-only macOS build. On any other machine, compile the library from the `develop` branch of [linkja-crypto](https://github.com/MRAIA-ORG/linkja-crypto). The public build is enough, because linkja-salt-engine uses only functions that it holds (token generation and the library signature). It needs OpenSSL 3 and CMake (e.g. `brew install openssl@3 cmake`). From a linkja-crypto clone beside this one, with `JAVA_HOME` set to Java 25:
+The tests call the linkja C library. The `lib` folder holds a Windows build and an Intel-only macOS build. On any other machine, compile the library from the `develop` branch of [linkja-crypto](https://github.com/MRAIA-ORG/linkja-crypto). The public build is enough, because linkja-salt-engine uses only functions that it holds (salt generation and the library signature). It needs OpenSSL 3 and CMake (e.g. `brew install openssl@3 cmake`). From a linkja-crypto clone beside this one, with `JAVA_HOME` set to Java 25:
 
 ```
 cmake . -DINCLUDE_SECRETS=OFF -DCMAKE_BUILD_TYPE=Release
@@ -42,7 +42,7 @@ Note that where files are used for input, they can be specified as a relative or
 
 
 ### Generate Project
-Usage: `java -jar SaltEngine.jar --generateProject`
+Usage: `java -jar SaltEngine-0.5-jar-with-dependencies.jar --generateProject`
 
 The program is expecting a minimum of two parameters:
 
@@ -52,9 +52,9 @@ The program is expecting a minimum of two parameters:
 ```
 
 ### Add Sites to Existing Project
-Usage: `java -jar SaltEngine.jar --addSites`
+Usage: `java -jar SaltEngine-0.5-jar-with-dependencies.jar --addSites`
 
-The program is expecting a minimum of three parameters:
+The program is expecting a minimum of two parameters:
 
 ```
  -sf,--siteFile <arg>              The path to a file containing the site definitions
@@ -101,7 +101,7 @@ Do not use `--generateProject` for one site, because it makes a new project salt
 2. Run `--addSites` with that site list and the good salt file of another site of the same project, e.g.
 
 ```
-java -Djava.library.path=. -jar SaltEngine.jar --addSites --siteFile repair/sites.csv --saltFile Project_001_20261225.txt
+java -Djava.library.path=. -jar SaltEngine-0.5-jar-with-dependencies.jar --addSites --siteFile repair/sites.csv --saltFile Project_001_20261225.txt
 ```
 
 3. Send the new file from that folder to the site. It has the project salt of the project and a new private salt. Do not use the bad file again.

@@ -125,7 +125,7 @@ public class Runner {
    */
   public static void displayUsage() {
     System.out.println();
-    System.out.println("Usage: java -jar SaltEngine.jar [--generateProject | --addSites | --version]");
+    System.out.println("Usage: java -jar SaltEngine-0.5-jar-with-dependencies.jar [--generateProject | --addSites | --version]");
     System.out.println();
     System.out.println("GENERATE PROJECT");
     System.out.println("-------------");

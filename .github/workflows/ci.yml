@@ -39,3 +39,21 @@ jobs:
 
       - name: Test and package linkja-salt-engine
         run: mvn -B verify -Dnative.lib.dir="$GITHUB_WORKSPACE/linkja-crypto/target"
+
+      - name: Verify packaged JARs and runtime libraries
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import xml.etree.ElementTree as ET; root = ET.parse("pom.xml").getroot(); ns = {"m": "http://maven.apache.org/POM/4.0.0"}; print(root.findtext("m:version", namespaces=ns))')
+          test -n "$version"
+          for jar in "target/SaltEngine-${version}.jar" "target/SaltEngine-${version}-jar-with-dependencies.jar"; do
+            test -f "$jar"
+            out=$(java -Djava.library.path="$GITHUB_WORKSPACE/linkja-crypto/target" -jar "$jar" --version | tr -d '\r')
+            printf '%s\n' "$out" | grep -Fxq "linkja-salt-engine v${version}"
+            printf '%s\n' "$out" | grep -Eq '^linkja-crypto signature: .+'
+          done
+          test -d target/lib
+          test -n "$(find target/lib -maxdepth 1 -name '*.jar' -print -quit)"
+          jars=$(ls -1 target/lib)
+          if printf '%s\n' "$jars" | grep -E 'junit|mockito|byte-buddy|apiguardian-api|opentest4j'; then
+            exit 1
+          fi
