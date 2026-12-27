@@ -25,14 +25,6 @@ public class SaltEngine {
   public static final int SITE_ID_INDEX = 0;
   public static final int SITE_NAME_INDEX = 1;
 
-  // The salt file puts its values on one line with the delimiter between them, so a value must not hold any of these.
-  // Each entry is the character and its name for the error message.
-  private static final String[][] REFUSED_IN_SALT_FILE_VALUES = {
-    {SaltFile.SALT_FILE_DELIMITER, "comma"},
-    {"\r", "carriage return"},
-    {"\n", "line feed"}
-  };
-
   // Used across all modes
   private File sitesFile;
 
@@ -66,25 +58,8 @@ public class SaltEngine {
     }
 
     String trimmedName = projectName.trim();
-    refuseSaltFileSeparators("project name", trimmedName);
+    SaltValueCheck.checkId("project name", trimmedName);
     this.projectName = trimmedName;
-  }
-
-  /**
-   * Refuse a value that the salt file cannot hold, because the value has the salt file delimiter or a line break.
-   * The error message shows a carriage return as \r and a line feed as \n, so the value cannot change how the
-   * message prints.
-   * @param label What the value is, for the error message (e.g. "site name")
-   * @param value The value to check
-   * @throws LinkjaException
-   */
-  private static void refuseSaltFileSeparators(String label, String value) throws LinkjaException {
-    for (String[] refused : REFUSED_IN_SALT_FILE_VALUES) {
-      if (value.contains(refused[0])) {
-        throw new LinkjaException(String.format("The %s '%s' has a %s. The salt file puts its values on one line with commas between them, so a comma, a carriage return or a line feed is not allowed.",
-                label, value.replace("\r", "\\r").replace("\n", "\\n"), refused[1]));
-      }
-    }
   }
 
   public File getSitesFile() {
@@ -143,6 +118,7 @@ public class SaltEngine {
     existingFile.load(this.saltFile);
     String projectToken = existingFile.getProjectSalt();
     String projectName = existingFile.getProjectName();
+    SaltValueCheck.checkId("project name", projectName);
 
     List<File> targetFiles = resolveAndCheckTargetFiles(sites, projectName, parentPath);
     generateAllSaltFiles(sites, targetFiles, projectToken, projectName);
@@ -376,8 +352,8 @@ public class SaltEngine {
     HashSet<String> names = new HashSet<String>();
     HashSet<URI> keyFiles = new HashSet<URI>();
     for(Site site : sites) {
-      refuseSaltFileSeparators("site ID", site.getSiteID());
-      refuseSaltFileSeparators("site name", site.getSiteName());
+      SaltValueCheck.checkId("site ID", site.getSiteID());
+      SaltValueCheck.checkSeparators("site name", site.getSiteName());
 
       if (ids.contains(site.getSiteID())) {
         throw new LinkjaException(String.format("Site IDs must be unique, but '%s' was found more than once.", site.getSiteID()));
