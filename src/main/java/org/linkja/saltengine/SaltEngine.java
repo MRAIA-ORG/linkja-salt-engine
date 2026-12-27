@@ -8,6 +8,7 @@ import org.linkja.crypto.Library;
 
 import java.io.*;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -309,7 +310,8 @@ public class SaltEngine {
       throw new FileNotFoundException(String.format("Unable to find the site control file %s", siteFile.toString()));
     }
 
-    try (BufferedReader csvReader = new BufferedReader(new FileReader(siteFile))) {
+    try (BufferedReader csvReader = new BufferedReader(new FileReader(siteFile, StandardCharsets.UTF_8))) {
+      skipByteOrderMark(csvReader);
 	  CSVFormat parsedFormat = CSVFormat.Builder.create().setDelimiter(SITE_FILE_DELIMITER).get();
       CSVParser parser = CSVParser.parse(csvReader, parsedFormat);
       for (CSVRecord csvRecord : parser) {
@@ -334,6 +336,17 @@ public class SaltEngine {
     }
 
     return sites;
+  }
+
+  /**
+   * Skips one byte order mark at the start of the input, e.g. from an Excel "CSV UTF-8" file. Do this before the CSV
+   * parser: the mark would become part of the first site ID, and of its quotes.
+   */
+  private static void skipByteOrderMark(BufferedReader reader) throws IOException {
+    reader.mark(1);
+    if (reader.read() != '\uFEFF') {
+      reader.reset();
+    }
   }
 
   /**
