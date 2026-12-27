@@ -86,7 +86,18 @@ Both modes stop before they write a salt file when a site ID, a site name or the
 * a carriage return
 * a line feed
 
-The message gives the value and the character. It shows a carriage return as `\r` and a line feed as `\n`. Change the value and run the program again.
+A site ID and the project name are also part of file names in the other Linkja programs. So both modes also stop
+when one of these two values has:
+
+* a slash (`/`) or a backslash (`\`)
+* two dots together (`..`)
+* a vertical bar (`|`) or a double quote (`"`)
+* a control character (e.g. a tab)
+
+For a comma, a carriage return or a line feed, the message gives the value and the character. For the characters in
+the second list, the message gives the name of the field and the refused characters. It does not give the value.
+
+The message shows a carriage return as `\r` and a line feed as `\n`. Change the value and run the program again.
 
 `--addSites` also stops when the existing salt file does not have exactly one line with five values. Make that salt file again, as the next section says.
 
