@@ -38,7 +38,7 @@ This can be the same directory as the linkja-salt-engine JAR file (e.g., `-Djava
 
 If you specify `--version`, the program will display the application version.  
 
-Note that where files are used for input, they can be specified as a relative or absolute path.
+Note that where files are used for input, they can be specified as a relative or absolute path. Save the site file as UTF-8. A byte order mark at the start, e.g. from the Excel file type "CSV UTF-8", is ignored.
 
 
 ### Generate Project
